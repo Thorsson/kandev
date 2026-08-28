@@ -681,6 +681,17 @@ grep -q 'E2E Tests Passed' <<<"$(jq -r '.summary.pending_checks[].name' <<<"$out
 pass "an optional-only rollup does not become clean while required contexts are absent"
 
 d="$(make_tmp_dir)"; setup_fake "$d"
+for i in 1 2 3; do
+  snapshot "$d" "$i" 1 0 0 true aaaaaaaaaaaa \
+    '{"required_status_checks_known":false}'
+done
+out="$(run_await "$d" 12 --interval-sec 1 --deadline-min 1 --quiet --format json 2>/dev/null)" && rc=0 || rc=$?
+[[ "$rc" -eq 3 ]] || fail "an unavailable required-status policy should block, got $rc" "$out"
+[[ "$(jq -r '.outcome' <<<"$out")" == 'blocked-required-statuses' ]] \
+  || fail "an unavailable required-status policy should report its blocked outcome" "$out"
+pass "an unavailable required-status policy never becomes clean"
+
+d="$(make_tmp_dir)"; setup_fake "$d"
 terminal_required='{"check_count":1,"required_status_checks":["Skipped required"],"required_status_checks_known":true,"terminal_checks":[{"name":"Skipped required","workflow":"ci","status":"completed","conclusion":"skipped"}]}'
 snapshot "$d" 1 0 0 0 true aaaaaaaaaaaa "$terminal_required"
 snapshot "$d" 2 0 0 0 true aaaaaaaaaaaa "$terminal_required"

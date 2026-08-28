@@ -116,6 +116,85 @@ else
   fail "missing review thread includes its id and PR"
 fi
 
+REOPEN_GH_DIR="$TMP_DIR/reopen-gh"
+mkdir -p "$REOPEN_GH_DIR"
+cat >"$REOPEN_GH_DIR/gh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$1" == "repo" && "$2" == "view" ]]; then
+  printf 'kdlbs kandev\n'
+  exit 0
+fi
+if [[ "$1" == "api" && "$2" == "graphql" ]]; then
+  if [[ "$*" == *"unresolveReviewThread"* ]]; then
+    case "${REOPEN_SCENARIO:-resolved}" in
+      mutation-failed)
+        echo "mutation failed" >&2
+        exit 1
+        ;;
+      mutation-malformed)
+        printf '%s\n' '{"data":{"unresolveReviewThread":{"thread":null}}}'
+        exit 0
+        ;;
+      *)
+        printf '%s\n' '{"data":{"unresolveReviewThread":{"thread":{"isResolved":false}}}}'
+        exit 0
+        ;;
+    esac
+  fi
+  case "${REOPEN_SCENARIO:-resolved}" in
+    unresolved)
+      printf '%s\n' '{"data":{"node":{"id":"PRRT_target","isResolved":false,"pullRequest":{"number":123,"repository":{"nameWithOwner":"kdlbs/kandev"}}}}}'
+      ;;
+    foreign)
+      printf '%s\n' '{"data":{"node":{"id":"PRRT_target","isResolved":true,"pullRequest":{"number":123,"repository":{"nameWithOwner":"other/kandev"}}}}}'
+      ;;
+    *)
+      printf '%s\n' '{"data":{"node":{"id":"PRRT_target","isResolved":true,"pullRequest":{"number":123,"repository":{"nameWithOwner":"kdlbs/kandev"}}}}}'
+      ;;
+  esac
+  exit 0
+fi
+echo "unexpected gh arguments: $*" >&2
+exit 1
+EOF
+chmod +x "$REOPEN_GH_DIR/gh"
+
+if REOPEN_SCENARIO=resolved PATH="$REOPEN_GH_DIR:$PATH" "$SCRIPT" reopen 123 PRRT_target >"$TMP_DIR/out" 2>"$TMP_DIR/stderr" \
+  && grep -q "ok PRRT_target" "$TMP_DIR/out"; then
+  pass "reopen succeeds for a resolved same-repository thread"
+else
+  fail "reopen succeeds for a resolved same-repository thread"
+fi
+
+if REOPEN_SCENARIO=unresolved PATH="$REOPEN_GH_DIR:$PATH" "$SCRIPT" reopen 123 PRRT_target >"$TMP_DIR/out" 2>"$TMP_DIR/stderr"; then
+  fail "reopen rejects an unresolved thread"
+fi
+grep -q "thread is not resolved" "$TMP_DIR/stderr" \
+  && pass "reopen rejects an unresolved thread" \
+  || fail "reopen rejects an unresolved thread"
+
+if REOPEN_SCENARIO=foreign PATH="$REOPEN_GH_DIR:$PATH" "$SCRIPT" reopen 123 PRRT_target >"$TMP_DIR/out" 2>"$TMP_DIR/stderr"; then
+  fail "reopen rejects a same-number thread from another repository"
+fi
+grep -q "thread belongs to repository other/kandev" "$TMP_DIR/stderr" \
+  && pass "reopen rejects a same-number thread from another repository" \
+  || fail "reopen rejects a same-number thread from another repository"
+
+if REOPEN_SCENARIO=mutation-failed PATH="$REOPEN_GH_DIR:$PATH" "$SCRIPT" reopen 123 PRRT_target >"$TMP_DIR/out" 2>"$TMP_DIR/stderr"; then
+  fail "reopen reports a failed mutation"
+fi
+grep -q "failed to reopen review thread PRRT_target on PR #123" "$TMP_DIR/stderr" \
+  && pass "reopen reports a failed mutation" \
+  || fail "reopen reports a failed mutation"
+
+if REOPEN_SCENARIO=mutation-malformed PATH="$REOPEN_GH_DIR:$PATH" "$SCRIPT" reopen 123 PRRT_target >"$TMP_DIR/out" 2>"$TMP_DIR/stderr"; then
+  fail "reopen reports a malformed mutation response"
+fi
+grep -q "invalid reopen response for review thread PRRT_target on PR #123" "$TMP_DIR/stderr" \
+  && pass "reopen reports a malformed mutation response" \
+  || fail "reopen reports a malformed mutation response"
+
 if run_invalid_reply 456 PRRT_xyz --body-file; then
   fail "missing body file path fails"
 fi

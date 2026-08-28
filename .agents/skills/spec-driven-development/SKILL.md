@@ -122,9 +122,11 @@ For each work order, in dependency order:
 2. Change only that work order to `in_progress`.
 3. Implement with `/tdd`. Use `/e2e` and `/mobile-parity` when applicable.
 4. Run the exact targeted verification commands.
-5. After implementation and targeted checks pass, synchronize the spec
-   frontmatter and matching `docs/specs/INDEX.md` entry from `building` to
-   `shipped`; keep the plan `implemented`, then change the work order to `done`.
+5. After implementation and targeted checks pass, change only the current work
+   order to `done`.
+6. After every linked work order passes, synchronize all affected spec
+   frontmatter and matching `docs/specs/INDEX.md` entries from `building` to
+   `shipped`, then change the plan to `implemented`.
 
 If the user authorizes subagents, launch only parallel-safe work orders in the
 requested wave. Use native delegation with no full-history fork. Give each

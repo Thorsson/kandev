@@ -173,27 +173,41 @@ case "$cmd" in
 
   reopen)
     PR=$1; THREAD_ID=$2
-    THREAD_JSON=$(gh api graphql -f query='
+    if ! THREAD_JSON=$(gh api graphql -f query='
       query($id: ID!) {
         node(id: $id) {
           ... on PullRequestReviewThread {
             id
             isResolved
-            pullRequest { number }
+            pullRequest { number repository { nameWithOwner } }
           }
         }
-      }' -f id="$THREAD_ID")
-    jq -e --arg pr "$PR" --arg thread_id "$THREAD_ID" '
+      }' -f id="$THREAD_ID"); then
+      echo "failed to fetch review thread $THREAD_ID for PR #$PR" >&2
+      exit 1
+    fi
+    if ! jq -e --arg pr "$PR" --arg thread_id "$THREAD_ID" --arg repository "$OWNER/$REPO" '
       .data.node as $thread
       | if $thread == null then error("review thread \($thread_id) not found on PR #\($pr)")
         elif (($thread.pullRequest.number // -1) | tostring) != $pr then
           error("thread belongs to PR #\($thread.pullRequest.number), not #\($pr)")
+        elif (($thread.pullRequest.repository.nameWithOwner // "") != $repository) then
+          ($thread.pullRequest.repository.nameWithOwner // "unknown") as $thread_repository
+          | error("thread belongs to repository \($thread_repository), not \($repository)")
         elif $thread.isResolved != true then error("thread is not resolved")
         else true
-        end' <<<"$THREAD_JSON" >/dev/null
-    UNRESOLVE_JSON=$(gh api graphql -f query='mutation($t: ID!) { unresolveReviewThread(input: {threadId: $t}) { thread { isResolved } } }' \
-      -f t="$THREAD_ID")
-    jq -e '.data.unresolveReviewThread.thread.isResolved == false' <<<"$UNRESOLVE_JSON" >/dev/null
+        end' <<<"$THREAD_JSON" >/dev/null; then
+      exit 1
+    fi
+    if ! UNRESOLVE_JSON=$(gh api graphql -f query='mutation($t: ID!) { unresolveReviewThread(input: {threadId: $t}) { thread { isResolved } } }' \
+      -f t="$THREAD_ID"); then
+      echo "failed to reopen review thread $THREAD_ID on PR #$PR" >&2
+      exit 1
+    fi
+    if ! jq -e '.data.unresolveReviewThread.thread.isResolved == false' <<<"$UNRESOLVE_JSON" >/dev/null; then
+      echo "GitHub returned an invalid reopen response for review thread $THREAD_ID on PR #$PR" >&2
+      exit 1
+    fi
     echo "ok $THREAD_ID"
     ;;
 

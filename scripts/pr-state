@@ -753,22 +753,41 @@ fetch_required_status_checks_json() {
       details="$(jq -cn --argjson prev "$details" --argjson detail "$detail" '$prev + [$detail]')" || return 1
     done < <(jq -r '.[] | select(.target == "branch" and .enforcement == "active") | .id // empty' <<<"$rulesets_json")
 
+    # GitHub uses fnmatch semantics for ref conditions. Exact names and the
+    # documented special values are evaluated below; unsupported glob syntax
+    # must make policy discovery unknown instead of silently dropping a rule.
     ruleset_required="$(jq -c --arg base "$base_ref" --arg default "$default_ref" '
       def matches_ref($candidate):
         $candidate == "~ALL"
         or $candidate == $base
         or $candidate == ("refs/heads/" + $base)
         or ($candidate == "~DEFAULT_BRANCH" and $default != "" and $base == $default);
-      [
+      def unsupported_ref_pattern:
+        contains("*") or contains("?") or contains("[") or contains("]") or contains("\\");
+      if any(
         .[]
         | select(.enforcement == "active")
-        | select(any((.conditions.ref_name.include // [])[]?; matches_ref(.)))
-        | select(any((.conditions.ref_name.exclude // [])[]?; matches_ref(.)) | not)
-        | .rules[]?
-        | select(.type == "required_status_checks")
-        | .parameters.required_status_checks[]?.context // empty
-      ] | unique
-    ' <<<"$details")" || return 1
+        | ((.conditions.ref_name.include // []) + (.conditions.ref_name.exclude // []))[]?
+        ; unsupported_ref_pattern
+      ) then
+        error("ruleset ref pattern cannot be evaluated safely")
+      else
+        [
+          .[]
+          | select(.enforcement == "active")
+          | select(any((.conditions.ref_name.include // [])[]?; matches_ref(.)))
+          | select(any((.conditions.ref_name.exclude // [])[]?; matches_ref(.)) | not)
+          | .rules[]?
+          | select(.type == "required_status_checks")
+          | .parameters.required_status_checks[]?
+        ] as $required_checks
+        | if any($required_checks[]?; (.integration_id? // null) != null) then
+            error("ruleset required check integration source cannot be verified")
+          else
+            [$required_checks[]? | .context // empty] | unique
+          end
+      end
+    ' <<<"$details" 2>/dev/null)" || return 1
 
     if protected_json="$(gh_json api "repos/$owner/$repo/branches/$base_ref/protection/required_status_checks")"; then
       legacy_required="$(jq -c '[.checks[]?.context, .contexts[]?] | map(select(type == "string" and length > 0)) | unique' <<<"$protected_json")" || return 1

@@ -89,7 +89,11 @@ if [[ "$*" == *"repos/kdlbs/kandev/rulesets?per_page=100"* ]]; then
 fi
 
 if [[ "$1" == "api" && "$2" == "repos/kdlbs/kandev/rulesets/7" ]]; then
-  if [[ "${GH_RULESET_EXCLUDES_MAIN:-0}" == "1" ]]; then
+  if [[ "${GH_RULESET_PATTERN:-0}" == "1" ]]; then
+    printf '%s\n' '{"id":7,"target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["release/*"]}},"rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"Pattern required check"}]}}]}'
+  elif [[ "${GH_RULESET_INTEGRATION:-0}" == "1" ]]; then
+    printf '%s\n' '{"id":7,"target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["~ALL"]}},"rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"App required check","integration_id":42}]}}]}'
+  elif [[ "${GH_RULESET_EXCLUDES_MAIN:-0}" == "1" ]]; then
     printf '%s\n' '{"id":7,"target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["~ALL"],"exclude":["main"]}},"rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"Excluded required check"}]}}]}'
   else
     printf '%s\n' '{"id":7,"target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"]}},"rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"E2E Tests Passed"},{"context":"Run Backend Tests"}]}}]}'
@@ -607,7 +611,7 @@ if [[ "$1" == "api" && "$2" == "graphql" ]]; then
       "data": {
         "repository": {
           "pullRequest": {
-            "baseRefName": "main",
+            "baseRefName": "'"${GH_BASE_REF_NAME:-main}"'",
             "baseRefOid": "'"$base_head"'"
           }
         }
@@ -1358,6 +1362,34 @@ test_summary_ignores_excluded_ruleset_branch() {
   pass "summary honors ruleset branch exclusions"
 }
 
+test_summary_marks_unsupported_ruleset_patterns_unknown() {
+  local tmp
+  make_tmp_dir tmp
+  make_mock_gh "$tmp/bin"
+
+  local json
+  GH_REQUIRED_RULESET=1 GH_RULESET_PATTERN=1 GH_BASE_REF_NAME=release/1.2 PATH="$tmp/bin:$PATH" "$SCRIPT" --summary 123 >"$tmp/out.json"
+  json="$(<"$tmp/out.json")"
+
+  assert_jq "unsupported ruleset patterns make policy unknown" '.required_status_checks_known == false' "$json"
+  assert_jq "unsupported ruleset pattern is reported" '.errors[] | select(.source == "required_status_checks") | .message == "required status check policy lookup failed"' "$json"
+  pass "summary does not guess at unsupported ruleset patterns"
+}
+
+test_summary_marks_integration_scoped_rules_unknown() {
+  local tmp
+  make_tmp_dir tmp
+  make_mock_gh "$tmp/bin"
+
+  local json
+  GH_REQUIRED_RULESET=1 GH_RULESET_INTEGRATION=1 PATH="$tmp/bin:$PATH" "$SCRIPT" --summary 123 >"$tmp/out.json"
+  json="$(<"$tmp/out.json")"
+
+  assert_jq "integration-scoped rules make policy unknown" '.required_status_checks_known == false' "$json"
+  assert_jq "integration-scoped policy failure is reported" '.errors[] | select(.source == "required_status_checks") | .message == "required status check policy lookup failed"' "$json"
+  pass "summary does not accept an unverified required-check integration"
+}
+
 test_summary_preserves_terminal_skipped_contexts() {
   local tmp
   make_tmp_dir tmp
@@ -1707,6 +1739,8 @@ test_summary_mode_returns_compact_fixup_state
 test_summary_reports_required_status_contexts_from_rulesets
 test_summary_unions_legacy_and_ruleset_required_status_contexts
 test_summary_ignores_excluded_ruleset_branch
+test_summary_marks_unsupported_ruleset_patterns_unknown
+test_summary_marks_integration_scoped_rules_unknown
 test_summary_preserves_terminal_skipped_contexts
 test_summary_reports_current_head_fork_approval_runs
 test_summary_reports_base_not_advanced_when_head_matches_merge_base

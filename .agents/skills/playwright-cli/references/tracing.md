@@ -80,13 +80,13 @@ For performance measurements that need raw Chrome trace events, use a CDP
 session and `transferMode: ReturnAsStream`. `Tracing.tracingComplete` provides
 the stream handle after `Tracing.end`; decode each `IO.read` chunk as base64
 only when its `base64Encoded` flag is true, then close the stream. Guard the
-entire operation so tracing, script execution, and the CDP session are cleaned
-up even when the measurement fails:
+entire operation so tracing and the CDP session are cleaned up even when the
+measurement fails. Do not disable page script execution during the interaction
+because that changes the work being measured:
 
 ```js
 const client = await page.context().newCDPSession(page);
 let tracingStarted = false;
-let scriptsDisabled = false;
 let stream;
 try {
   const complete = new Promise(resolve =>
@@ -97,8 +97,6 @@ try {
     categories: 'devtools.timeline,v8.execute',
   });
   tracingStarted = true;
-  await client.send('Emulation.setScriptExecutionDisabled', { value: true });
-  scriptsDisabled = true;
   // Run the measured interaction here.
   await client.send('Tracing.end');
   ({ stream } = await complete);
@@ -117,19 +115,13 @@ try {
   if (stream) {
     try { await client.send('IO.close', { handle: stream }); } catch {}
   }
-  if (scriptsDisabled) {
-    try {
-      await client.send('Emulation.setScriptExecutionDisabled', { value: false });
-    } catch {}
-  }
   try { await client.detach(); } catch {}
 }
 ```
 
 In production code, use a bounded wait for `Tracing.tracingComplete` and keep
 the cleanup guards when the timeout fires. Do not parse every chunk as base64,
-and do not leave script execution disabled or the CDP session attached after
-the trace.
+and do not leave the CDP session attached after the trace.
 
 ### Analyzing Performance
 
