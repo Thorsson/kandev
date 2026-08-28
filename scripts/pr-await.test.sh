@@ -88,6 +88,7 @@ snapshot() {
       failed_checks: $f, pending_checks: $p, passed_check_count: $passed,
       check_count: ($passed + $failed + $pending),
       checks_head_sha: $head, checks_snapshot_complete: $complete,
+      terminal_checks: [],
       required_status_checks: [], required_status_checks_known: true,
       approval_required_runs: [], unresolved_review_thread_count: 0,
       unresolved_threads: [], hidden_unresolved_threads: [],
@@ -655,6 +656,18 @@ grep -q '45 passed' <<<"$out" || fail "must report the materialized full rollup,
 grep -q '3 poll' <<<"$out" || fail "must confirm the expanded rollup before returning" "$out"
 pass "a sparse non-empty rollup stays provisional until the full set stabilizes"
 
+# The set of checks is logical state, not an API-order-sensitive sequence. A
+# reordered response must not reset the terminal confirmation streak.
+d="$(make_tmp_dir)"; setup_fake "$d"
+snapshot "$d" 1 2 0 0 true aaaaaaaaaaaa \
+  '{"successful_checks":[{"name":"check-b","workflow":"ci","status":"completed","conclusion":"success"},{"name":"check-a","workflow":"ci","status":"completed","conclusion":"success"}]}'
+snapshot "$d" 2 2 0 0 true aaaaaaaaaaaa \
+  '{"successful_checks":[{"name":"check-a","workflow":"ci","status":"completed","conclusion":"success"},{"name":"check-b","workflow":"ci","status":"completed","conclusion":"success"}]}'
+out="$(run_await "$d" 12 --interval-sec 1 --quiet 2>/dev/null)" && rc=0 || rc=$?
+[[ "$rc" -eq 0 ]] || fail "reordered terminal checks should settle clean, got $rc" "$out"
+grep -q '2 poll' <<<"$out" || fail "reordered terminal checks should not reset the confirmation streak" "$out"
+pass "terminal rollup fingerprint ignores API ordering"
+
 # --- required contexts prevent an optional-only rollup from becoming clean ---
 d="$(make_tmp_dir)"; setup_fake "$d"
 snapshot "$d" 1 1 0 0 true aaaaaaaaaaaa \
@@ -666,6 +679,15 @@ out="$(run_await "$d" 12 --interval-sec 1 --deadline-min 0 --quiet --format json
 grep -q 'E2E Tests Passed' <<<"$(jq -r '.summary.pending_checks[].name' <<<"$out")" \
   || fail "missing required context should remain pending" "$out"
 pass "an optional-only rollup does not become clean while required contexts are absent"
+
+d="$(make_tmp_dir)"; setup_fake "$d"
+terminal_required='{"check_count":1,"required_status_checks":["Skipped required"],"required_status_checks_known":true,"terminal_checks":[{"name":"Skipped required","workflow":"ci","status":"completed","conclusion":"skipped"}]}'
+snapshot "$d" 1 0 0 0 true aaaaaaaaaaaa "$terminal_required"
+snapshot "$d" 2 0 0 0 true aaaaaaaaaaaa "$terminal_required"
+out="$(run_await "$d" 12 --interval-sec 1 --deadline-min 1 --quiet 2>/dev/null)" && rc=0 || rc=$?
+[[ "$rc" -eq 0 ]] || fail "a skipped required context should be terminal, got $rc" "$out"
+grep -q '0 pending' <<<"$out" || fail "a skipped required context must not be synthesized as pending" "$out"
+pass "skipped required contexts remain terminal instead of pending"
 
 d="$(make_tmp_dir)"; setup_fake "$d"
 snapshot "$d" 1 1 0 0 true aaaaaaaaaaaa \

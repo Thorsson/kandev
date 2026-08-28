@@ -40,6 +40,7 @@
 #   - failed_checks: [{ name, workflow, status, conclusion, run_id, job_id, details_url, target_url }]
 #   - pending_checks: [{ name, workflow, status, run_id, job_id, details_url, target_url }]
 #   - successful_checks: [{ name, workflow, status, conclusion, run_id, job_id, details_url, target_url }]
+#   - terminal_checks: [{ name, workflow, status, conclusion, run_id, job_id, details_url, target_url }]
 #   - passed_check_count: <N>
 #   - checks_head_sha: <SHA or null>
 #   - checks_snapshot_complete: <boolean>
@@ -600,6 +601,11 @@ summarize_state_json() {
         | select(successful_check)
         | {name, workflow, status, conclusion, run_id, job_id, details_url, target_url}
       ],
+      terminal_checks: [
+        $effective[]
+        | select(.conclusion == "skipped" or .conclusion == "neutral")
+        | {name, workflow, status, conclusion, run_id, job_id, details_url, target_url}
+      ],
       check_count: (($effective | length) + ($missing_required | length)),
       passed_check_count: ([$effective[] | select(successful_check)] | length),
       unresolved_review_thread_count,
@@ -728,13 +734,14 @@ fetch_required_status_checks_json() {
   local base_ref=$3
   local default_ref=$4
   local rulesets_pages rulesets_json details='[]' ruleset_id detail protected_json
+  local ruleset_required='[]' legacy_required='[]'
 
   [[ -n "$owner" && -n "$repo" && -n "$base_ref" ]] || return 1
 
   # Rulesets expose the required status contexts, while the list endpoint only
   # exposes their IDs. Fetch the active rule definitions before deciding that a
-  # small rollup is complete. Fall back to legacy branch protection for older
-  # repositories that do not use rulesets.
+  # small rollup is complete. Legacy branch protection can coexist with
+  # rulesets, so query it as well and union both policy sources.
   if rulesets_pages="$(gh_json api --paginate "repos/$owner/$repo/rulesets?per_page=100")"; then
     rulesets_json="$(jq -cs '[.[][]?]' <<<"$rulesets_pages")" || return 1
     while IFS= read -r ruleset_id; do
@@ -746,21 +753,28 @@ fetch_required_status_checks_json() {
       details="$(jq -cn --argjson prev "$details" --argjson detail "$detail" '$prev + [$detail]')" || return 1
     done < <(jq -r '.[] | select(.target == "branch" and .enforcement == "active") | .id // empty' <<<"$rulesets_json")
 
-    jq -c --arg base "$base_ref" --arg default "$default_ref" '
+    ruleset_required="$(jq -c --arg base "$base_ref" --arg default "$default_ref" '
+      def matches_ref($candidate):
+        $candidate == "~ALL"
+        or $candidate == $base
+        or $candidate == ("refs/heads/" + $base)
+        or ($candidate == "~DEFAULT_BRANCH" and $default != "" and $base == $default);
       [
         .[]
         | select(.enforcement == "active")
-        | select(any(.conditions.ref_name.include[]?;
-            . == "~ALL"
-            or . == $base
-            or . == ("refs/heads/" + $base)
-            or (. == "~DEFAULT_BRANCH" and $default != "" and $base == $default)
-          ))
+        | select(any((.conditions.ref_name.include // [])[]?; matches_ref(.)))
+        | select(any((.conditions.ref_name.exclude // [])[]?; matches_ref(.)) | not)
         | .rules[]?
         | select(.type == "required_status_checks")
         | .parameters.required_status_checks[]?.context // empty
       ] | unique
-    ' <<<"$details"
+    ' <<<"$details")" || return 1
+
+    if protected_json="$(gh_json api "repos/$owner/$repo/branches/$base_ref/protection/required_status_checks")"; then
+      legacy_required="$(jq -c '[.checks[]?.context, .contexts[]?] | map(select(type == "string" and length > 0)) | unique' <<<"$protected_json")" || return 1
+    fi
+
+    jq -cn --argjson ruleset "$ruleset_required" --argjson legacy "$legacy_required" '$ruleset + $legacy | unique'
     return
   fi
 

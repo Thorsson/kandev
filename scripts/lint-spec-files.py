@@ -32,7 +32,8 @@ MIGRATED_SOURCE_HEADING = re.compile(r"^\s*##\s+Migrated source detail\s*$", re.
 GENERIC_AC_PATTERNS = (
     re.compile(
         r"\b(?:all|any|every|remaining|other)\s+(?:the\s+)?"
-        r"(?:behavior|behaviour|requirements?|details?|scenarios?)\b",
+        r"(?:behavior|behaviour|requirements?|details?|scenarios?)\b.*"
+        r"\b(?:legacy|original|source|copied|elsewhere)\b",
         re.IGNORECASE,
     ),
     re.compile(

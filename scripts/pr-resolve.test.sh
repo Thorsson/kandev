@@ -89,6 +89,33 @@ else
   fail "empty body file has clear error"
 fi
 
+NULL_GH_DIR="$TMP_DIR/null-gh"
+mkdir -p "$NULL_GH_DIR"
+cat >"$NULL_GH_DIR/gh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$1" == "repo" && "$2" == "view" ]]; then
+  printf 'kdlbs kandev\n'
+  exit 0
+fi
+if [[ "$1" == "api" && "$2" == "graphql" ]]; then
+  printf '%s\n' '{"data":{"node":null}}'
+  exit 0
+fi
+echo "unexpected gh arguments: $*" >&2
+exit 1
+EOF
+chmod +x "$NULL_GH_DIR/gh"
+
+if PATH="$NULL_GH_DIR:$PATH" "$SCRIPT" reopen 123 PRRT_missing 2>"$TMP_DIR/stderr"; then
+  fail "missing review thread fails clearly"
+fi
+if grep -q "review thread PRRT_missing not found on PR #123" "$TMP_DIR/stderr"; then
+  pass "missing review thread includes its id and PR"
+else
+  fail "missing review thread includes its id and PR"
+fi
+
 if run_invalid_reply 456 PRRT_xyz --body-file; then
   fail "missing body file path fails"
 fi

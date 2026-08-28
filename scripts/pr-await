@@ -166,17 +166,34 @@ TERMINAL_ROLLUP_STREAK=0
 TERMINAL_ROLLUP_PROVISIONAL=0
 
 terminal_rollup_fingerprint() {
-  jq -c '{check_count: (.check_count // 0), passed_check_count: (.passed_check_count // 0),
-    successful_checks: (.successful_checks // []), failed_checks: (.failed_checks // []),
-    pending_checks: (.pending_checks // [])}' <<<"$1"
+  jq -c '
+    def stable_checks:
+      sort_by([
+        (.workflow // ""),
+        (.name // ""),
+        (.status // ""),
+        (.conclusion // ""),
+        ((.run_id // "") | tostring),
+        ((.job_id // "") | tostring)
+      ]);
+    {
+      check_count: (.check_count // 0),
+      passed_check_count: (.passed_check_count // 0),
+      successful_checks: ((.successful_checks // []) | stable_checks),
+      terminal_checks: ((.terminal_checks // []) | stable_checks),
+      failed_checks: ((.failed_checks // []) | stable_checks),
+      pending_checks: ((.pending_checks // []) | stable_checks)
+    }' <<<"$1"
 }
 
 augment_required_status_checks() {
+  # pr-state performs this augmentation in production. Keep this defensive
+  # fallback for raw snapshots supplied by tests or another snapshot producer.
   jq -c '
     if (.required_status_checks_known // false) != true then
       .
     else
-      ([.successful_checks[]?, .failed_checks[]?, .pending_checks[]? | .name] | unique) as $reported
+      ([.successful_checks[]?, .terminal_checks[]?, .failed_checks[]?, .pending_checks[]? | .name] | unique) as $reported
       | ([.required_status_checks[]?
           | . as $required
           | select(($reported | index($required)) == null)

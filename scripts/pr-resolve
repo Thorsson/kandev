@@ -183,9 +183,9 @@ case "$cmd" in
           }
         }
       }' -f id="$THREAD_ID")
-    jq -e --arg pr "$PR" '
+    jq -e --arg pr "$PR" --arg thread_id "$THREAD_ID" '
       .data.node as $thread
-      | if $thread == null then error("thread not found")
+      | if $thread == null then error("review thread \($thread_id) not found on PR #\($pr)")
         elif (($thread.pullRequest.number // -1) | tostring) != $pr then
           error("thread belongs to PR #\($thread.pullRequest.number), not #\($pr)")
         elif $thread.isResolved != true then error("thread is not resolved")

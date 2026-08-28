@@ -294,6 +294,20 @@ migration: {migration}
             self.rules(load_linter().lint_specs(self.root, self.config)),
         )
 
+    def test_completed_migration_allows_observable_quantifier_content(self) -> None:
+        self.write("docs/specs/task-system/README.md", self.valid_system_index("complete"))
+        requirement = self.valid_requirement().replace(
+            "When a predecessor is pending, the system shall wait.",
+            "The response includes all details returned by the provider.",
+        )
+        self.write("docs/specs/task-system/requirements/dependencies.md", requirement)
+        self.write("docs/specs/task-system/system-design/dependencies.md", self.valid_design())
+
+        self.assertNotIn(
+            "migration-content",
+            self.rules(load_linter().lint_specs(self.root, self.config)),
+        )
+
     def test_completed_migration_rejects_generic_criteria_and_source_wrapper(self) -> None:
         self.write("docs/specs/task-system/README.md", self.valid_system_index("complete"))
         requirement = self.valid_requirement().replace(
