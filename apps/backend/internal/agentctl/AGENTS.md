@@ -131,6 +131,16 @@ commands run through `Manager.CombinedOutput`, so teardown cancels downloads,
 drains cache mutations, and reaps installer descendants before resources are
 released.
 
+When consuming `exec.Cmd.StdoutPipe` or `StderrPipe`, start the command before
+reading and finish every reader before calling `cmd.Wait`; `Wait` closes the
+pipes after the command exits. Prefer `CombinedOutput` when separate streaming
+is not required, and test cancellation with output large enough to exercise
+pipe backpressure so a reader/Wait ordering mistake cannot deadlock teardown.
+When wait and draining must proceed concurrently, use an explicitly owned
+`os.Pipe` assigned to `cmd.Stderr`, close the parent writer after `Start`, join
+the reader with `Wait`, and bound or close the reader on timeout so stderr is
+not lost or left blocking teardown.
+
 To add another agent that needs immediate kill instead of graceful stdin close:
 set `RequiresProcessKill: true` in its `Runtime()` config.
 

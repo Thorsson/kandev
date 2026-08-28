@@ -75,7 +75,21 @@ if [[ "${GH_FAIL_APPROVAL_RUNS:-0}" == "1" && "$*" == *"repos/kdlbs/kandev/actio
 fi
 
 if [[ "$1" == "repo" && "$2" == "view" ]]; then
-  printf '{"owner":{"login":"kdlbs"},"name":"kandev"}\n'
+  printf '{"owner":{"login":"kdlbs"},"name":"kandev","defaultBranchRef":{"name":"main"}}\n'
+  exit 0
+fi
+
+if [[ "$*" == *"repos/kdlbs/kandev/rulesets?per_page=100"* ]]; then
+  if [[ "${GH_REQUIRED_RULESET:-0}" == "1" ]]; then
+    printf '%s\n' '[{"id":7,"target":"branch","enforcement":"active"}]'
+  else
+    printf '%s\n' '[]'
+  fi
+  exit 0
+fi
+
+if [[ "$1" == "api" && "$2" == "repos/kdlbs/kandev/rulesets/7" ]]; then
+  printf '%s\n' '{"id":7,"target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"]}},"rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"E2E Tests Passed"},{"context":"Run Backend Tests"}]}}]}'
   exit 0
 fi
 
@@ -1261,6 +1275,21 @@ test_summary_mode_returns_compact_fixup_state() {
   pass "--summary returns compact fixup state"
 }
 
+test_summary_reports_required_status_contexts_from_rulesets() {
+  local tmp
+  make_tmp_dir tmp
+  make_mock_gh "$tmp/bin"
+
+  local json
+  GH_REQUIRED_RULESET=1 PATH="$tmp/bin:$PATH" "$SCRIPT" --summary 123 >"$tmp/out.json"
+  json="$(<"$tmp/out.json")"
+
+  assert_jq "required status policy is known" '.required_status_checks_known == true' "$json"
+  assert_jq "required status contexts are listed" '.required_status_checks == ["E2E Tests Passed", "Run Backend Tests"]' "$json"
+  assert_jq "missing required contexts remain pending" '.pending_checks | map(.name) | index("E2E Tests Passed") != null' "$json"
+  pass "summary reports required status contexts from the active ruleset"
+}
+
 test_summary_reports_current_head_fork_approval_runs() {
   local tmp
   make_tmp_dir tmp
@@ -1594,6 +1623,7 @@ test_graphql_failure_records_error_but_keeps_other_data
 test_graphql_pagination_collects_all_threads
 test_all_flag_includes_historical_comments_and_reviews
 test_summary_mode_returns_compact_fixup_state
+test_summary_reports_required_status_contexts_from_rulesets
 test_summary_reports_current_head_fork_approval_runs
 test_summary_reports_base_not_advanced_when_head_matches_merge_base
 test_summary_revalidates_base_at_closing_head

@@ -36,6 +36,14 @@ Route the request before you write:
 
 Do not create a generic `spec.md` file.
 
+When routing to `docs/specs/product/`, read `docs/specs/product/README.md`
+before editing. Treat its **Product document index** as the local index: read
+every linked product document and any co-located `INDEX.md`, `AGENTS.md`,
+`CLAUDE.md`, or other instruction file when present. Product files provide
+cross-system context, not feature requirements; preserve proposed and
+open-question language instead of promoting it to an active contract without
+confirmation.
+
 ## Workflow
 
 ### 1. Locate the owning system
@@ -121,6 +129,11 @@ link adjacent systems when ownership can be confused.
 During migration, name the new source as authoritative. Replace the old source
 with a link or archive it. Do not leave two editable sources of truth.
 
+If a migration branch merges or rebases a moving base, re-inventory the
+migration root after the update. Review files newly added by the base, migrate
+them or explicitly record them as unmigrated additions before marking the
+migration complete, then rerun the full specification lint.
+
 ### 6. Validate
 
 Review the artifacts before you run the linter:
@@ -145,6 +158,10 @@ git diff --check -- docs/specs docs/decisions
 
 If a file reaches its size limit, split it by capability, lifecycle, or contract
 boundary. Do not add a size exception for a new document.
+
+An existing `legacy_size_exceptions` value is a frozen ratchet. When a legacy
+file grows, reduce or split the content and lower the exception to the resulting
+exact byte size; never raise the ceiling merely to silence lint.
 
 ## Design-package behavior
 

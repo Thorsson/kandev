@@ -33,6 +33,14 @@ head if needed, and use that immutable SHA in the diff. If the current PR head
 cannot be fetched, say so rather than reporting a stale checkout as a review of
 the current PR.
 
+A Kandev task worktree may hold none of the work: a clean checkout can be an old
+base while the reviewable code lives on the PR's branch, and prior-session claims
+that local changes exist may be stale. Before reporting “no changes”, confirm
+that `git log "$(git merge-base <base-remote>/<base-ref> HEAD)"..HEAD` is
+non-empty. If it is empty, resolve the PR branch with
+`gh pr view <N> --json headRefName,headRefOid`, fetch that ref, and review its
+immutable head, stating why it is not the local branch.
+
 Record the base and head SHA for each review round. A new contributor push starts
 a new round: reassess prior findings and the verdict against the new head, and
 verify checks or workflow results for that head rather than relying on a PR
@@ -40,9 +48,15 @@ number or author summary. From `scripts/pr-state --summary`, also record
 `pr.base_ref_name`, `pr.base_head_oid`, `pr.merge_base_oid`, and
 `pr.base_advanced_since_head` when available.
 
-For a follow-up round, inspect `<previous-reviewed-head>..<current-head>` first
-to isolate the author's response, then re-evaluate `<base>...<current-head>` for
-complete PR coverage. Record both immutable heads.
+For a follow-up round, inspect `<previous-reviewed-head>..<current-head>` first,
+then re-evaluate `<base>...<current-head>` for complete PR coverage. Record both
+immutable heads. The first range does not isolate the author's response when the
+branch merged or rebased onto an advanced base: it also carries every upstream
+commit that arrived with it. Use `rtk proxy git log --oneline --first-parent
+<previous-reviewed-head>..<current-head>` to list the branch's own commits, then
+`rtk proxy git show --stat <sha>` per commit to size the response. When history
+shape decides review scope, use `rtk proxy git log` because the normal RTK
+wrapper can omit merge commits and truncate subjects.
 
 When `pr.base_advanced_since_head` is `true`, validate the actual merge result
 before declaring the PR ready. Record the latest base and immutable head SHAs,
@@ -70,6 +84,15 @@ they are not verification evidence for the current diff.
 
 Read each changed file in full — understand surrounding code, not just the diff. Navigate callers, interfaces, and tests to understand changes end-to-end.
 
+To read files at an immutable head that is not checked out, create a detached
+worktree so file and line anchors remain accurate:
+
+```bash
+git worktree add --detach /tmp/review-<pr> <head-sha>
+# inspect the files in /tmp/review-<pr>
+git worktree remove --force /tmp/review-<pr>
+```
+
 For each file, identify which requirement or intent it serves. Flag any changes that don't map to the task — scope creep is a blocker.
 
 ### 2. Review tests and verification first
@@ -79,6 +102,7 @@ Before reviewing implementation details:
 - Check whether tests assert behavior, not implementation details.
 - Check whether the selected test level is appropriate: unit for pure logic, integration for boundaries, E2E for critical browser flows.
 - Identify missing coverage for happy path, key error paths, edge cases, auth/workspace boundaries, and concurrency/order-sensitive behavior.
+- When a contract spans dispatchers, explicit service/API launches, approval/UI flows, or background handlers, enumerate every user-reachable entry point, trace each to the operation, and require path-specific regression coverage before declaring review clean.
 - For concurrent or event-driven changes, require a deterministic schedule that checks ownership or generation identity, stale-event handling, cancellation, and lock scope. Channel/barrier coordination is preferable to timing sleeps.
 - For stale-event races, cover both event-before-successor and delayed-old-event-after-successor orderings. Prefer integration coverage for cross-package event or callback paths when practical.
 - When an HTTP mutation returns a full entity while WebSocket/event updates can
@@ -94,6 +118,7 @@ Before reviewing implementation details:
 - For terminal event streams, block an earlier publication, enqueue a terminal event (for example delete or cancellation), then enqueue a stale update. Assert no later mutation reaches an upserting consumer; queues must tombstone the entity or discard pending work at the terminal boundary.
 - When completion events lack a stable workload identity, test N outstanding registrations with N completion signals and duplicate delivery. A single-registration test cannot prove that uncorrelated completions retire work correctly. Compare this behavior with the accepted spec or ADR; a passing test that contradicts the contract is still a blocker.
 - Treat missing tests for new or changed non-UI logic as a blocker unless the change is explicitly untestable and says why.
+- For forms that catch typed validation or provider errors, review feedback and cleanup as separate paths. Require focused coverage for every typed error family (or a table-driven equivalent) that asserts localized feedback is shown and the dialog/input remains open, plus a success assertion that it still closes; a `finally` block must not close a recoverable form unconditionally.
 
 ### 3. Review for issues
 
@@ -144,6 +169,7 @@ Check every changed file for the following layers. Skip layers that don't apply 
 - Synchronous callbacks cannot re-enter a lock they already need; moving publication asynchronous also requires an immutable value snapshot, clear shutdown ownership, and protection against a delayed event changing successor state
 - When a generation, token, or lease authorizes a side effect, validate and mutate within one critical section. Check every terminal path separately: success, raw error, cancellation, timeout, and disconnect.
 - Detached goroutines have immutable snapshots and a real happens-before relationship before reading state that can otherwise transition underneath them
+- When a system design requires telemetry for an external or provider operation, audit every early return and require exactly one completion outcome per invocation. Outcomes should use allowlisted stable IDs, duration, response shape, and typed failure category, while excluding URLs, request/response bodies, credentials, and raw upstream errors; add observer/logger assertions for success and representative timeout and invalid-descriptor failures.
 
 **Performance:**
 - No N+1 queries (loop with individual DB calls)

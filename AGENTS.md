@@ -26,6 +26,7 @@ apps/
 - **E2E**: Playwright (`cd apps/web && pnpm e2e:raw`). The `containers` project (gated on `KANDEV_E2E_CONTAINERS=1`, formerly `docker`) covers both the Docker executor and the SSH executor — anything that needs a real Docker daemon on the host lives there. See `apps/web/e2e/README.md`.
 - **GitHub repo**: `https://github.com/kdlbs/kandev`
 - **Container image**: `ghcr.io/kdlbs/kandev` (GitHub Container Registry)
+- **Raw command output**: RTK display helpers are not byte-preserving; for output consumed by a parser, upload, patch, `xargs`, or byte comparison, use `rtk proxy` or `rtk bash -lc` and validate the raw result before consuming it.
 
 ### Worktrees and commit hooks
 
@@ -115,8 +116,11 @@ A clean lint is not proof a file is done: the rule only sees literals in JSX. Th
 positions it cannot inspect — SCREAMING_CASE config tables, plain `.ts` helpers,
 parameter defaults, toast and setter arguments — are gated by
 `scripts/check-nonjsx-copy.mjs`, which runs inside `pnpm run i18n:check` and the
-new-code ratchet. Mark a genuine non-string (a persisted value, an agent-facing
-prompt, a `===` token) with `// i18n-exempt: <reason>`; an unexplained marker
+new-code ratchet. Internal descriptive or error strings in plain `.ts` files
+are scanned as copy too. Prefer `Symbol()` for private control-flow sentinels;
+otherwise mark a genuine non-copy value (a persisted value, an internal string
+sentinel, an agent-facing prompt, a `===` token) with
+`// i18n-exempt: <reason>`; an unexplained marker
 fails, and the marker must be a `//` line comment — the detector's pattern is
 line-anchored and will not see one buried in a `/** */` block. The pseudo-locale
 (Settings → General → Appearance, dev/e2e builds) is still the completeness check
@@ -176,6 +180,11 @@ with the relevant `gh ... --body-file <path>` option. Do not send escaped
 newlines through `--body`; GitHub will render them literally.
 
 For PR review/fixup workflows, prefer the repo helpers before manually querying GitHub/GraphQL: `scripts/pr-await <PR>` to block until CI is terminal and get one report (do not manually poll `pr-state` on a timer in the primary conversation; preserve the documented `pr-poller` fallback when `pr-await` is unavailable), `scripts/pr-state --summary <PR>` for checks and unresolved-thread state, `scripts/pr-state --comment <comment_id>` for a full review-comment body, `scripts/pr-resolve list <PR>` for actionable unresolved review threads, and `scripts/pr-resolve reply <PR> <comment_id> <thread_id> "<body>"` to reply, resolve, and react in one call.
+
+A branch in GitHub's merge queue cannot be updated; before an authorized fixup
+push, dequeue it, push the exact head, wait for required checks, and restore
+queue membership. Otherwise report queue membership as a mutation blocker and
+load `.agents/skills/pr-fixup/references/merge-queue.md`.
 
 When a Kandev system message references an MCP tool that is not visible in the active tool list, use the runtime's tool discovery mechanism, such as `tool_search` when available, before falling back to a less specific workflow. Some task messaging and platform helpers are exposed on demand.
 

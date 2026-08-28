@@ -24,6 +24,12 @@ Read these sources in full:
 Use the legacy feature specification during migration only when no replacement
 requirement or design exists.
 
+Read each spec's `Implementation Plans` and related-plan links, then inventory
+all existing companion plan directories. Treat linked packages as one
+synchronized implementation record: reconcile every affected task scope, E2E
+scenario matrix, status, and exact final verification results/counts before
+completion.
+
 ## Outputs
 
 Create:
@@ -200,6 +206,12 @@ installation before the first package command.
 
 User-facing behavior needs end-to-end evidence somewhere in the work package.
 A low-level work order does not need an artificial browser test.
+
+After implementation and targeted checks pass, run every listed verification
+command from its documented working directory. Confirm each referenced path
+exists and stays inside the tool or package scope, and that every changed test
+suite is covered before marking Results complete. Record the commands and
+actual results, not planned or stale counts.
 
 Do not add generic QA, review, simplify, security, or full-verification tasks.
 Task checks provide pre-PR evidence. Configured PR reviewers provide semantic

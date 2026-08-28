@@ -27,6 +27,10 @@ run_invalid_reply() {
   PATH="$TMP_DIR/bin:$PATH" "$SCRIPT" reply 123 "$@" 2>"$TMP_DIR/stderr"
 }
 
+run_invalid_reopen() {
+  PATH="$TMP_DIR/bin:$PATH" "$SCRIPT" reopen 123 "$@" 2>"$TMP_DIR/stderr"
+}
+
 if PATH="$TMP_DIR/bin:$PATH" "$SCRIPT" --help >"$TMP_DIR/help" 2>"$TMP_DIR/stderr"; then
   if grep -q "scripts/pr-resolve list <PR>" "$TMP_DIR/help"; then
     pass "--help prints usage without gh"
@@ -35,6 +39,25 @@ if PATH="$TMP_DIR/bin:$PATH" "$SCRIPT" --help >"$TMP_DIR/help" 2>"$TMP_DIR/stder
   fi
 else
   fail "--help exits zero"
+fi
+
+if PATH="$TMP_DIR/bin:$PATH" "$SCRIPT" --help >"$TMP_DIR/help" 2>"$TMP_DIR/stderr"; then
+  if grep -q "scripts/pr-resolve reopen <PR> <thread_id>" "$TMP_DIR/help"; then
+    pass "--help documents authorized thread reopening"
+  else
+    fail "--help documents authorized thread reopening"
+  fi
+else
+  fail "--help exits zero for reopen documentation"
+fi
+
+if run_invalid_reopen 456; then
+  fail "non-thread id in reopen position fails"
+fi
+if grep -q "review thread ID as its second argument" "$TMP_DIR/stderr"; then
+  pass "reopen validates the thread id"
+else
+  fail "reopen validates the thread id"
 fi
 
 if run_invalid_reply PRRT_bad 456 body; then

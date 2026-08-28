@@ -28,6 +28,7 @@ import { Dialog } from "@kandev/ui/dialog";
 
 - Use `hooks/use-responsive-breakpoint.ts` for application layout decisions. Its mobile boundary matches the sidebar's 768px `md` boundary, and it also models tablet, compact desktop, full desktop, and pointer precision; do not substitute the UI package's generic `useIsMobile` hook. Tablet is a coarse-pointer fallback between `md` and `lg`, so no fine-pointer width reports it — a spec that needs the tablet layout has to emulate touch.
 - When a Tailwind visibility class gates the same surface the hook picks, both must use the same boundary. A `sm:` class paired with a hook-driven mobile branch leaves 640-767px in a state neither side renders.
+- CSS visibility classes can leave the other viewport tree mounted. Gate live effects such as polling, subscriptions, timers, and measurements with the same responsive or pointer condition, and test both initialization orders when readiness can precede or follow hydration.
 - Use `useTouchDrawer` when a hover/popover disclosure needs a coarse-pointer `Drawer` alternative. Width-based phone composition and pointer-based disclosure behavior are related but not interchangeable. Apply the 44px minimum to coarse-pointer hit areas, touch rows, and mobile controls only; keep fine-pointer desktop controls at the surrounding design-system density and do not reuse a touch-sized `h-11` class as the shared visual button size.
 - Existing Radix DropdownMenu and ContextMenu surfaces receive inset, safe-area-aware bottom-sheet treatment below 640px in `app/globals.css`. Reuse those primitives for contextual actions and add focused coverage for long or nested menus instead of creating a parallel mobile menu.
 - Mobile capability parity does not require desktop layout parity. Load `/mobile-parity` for the Kandev surface decision guide, mobile design contract, and verification requirements.
@@ -197,13 +198,12 @@ surface.
   `isPRReadyToMerge`; aggregate counts are display-only and cannot enable merges.
   Update `pr-task-icon.test.ts` and `pr-status-chip.test.tsx` with behavior changes.
 - **GitHub PR associations:** retain terminal/merged siblings for tabs/unlink;
-  derive `openPRs` only for aggregate status/automation and test desktop/mobile
-  terminal unlink plus two-to-one collapse/focus.
-- **Task repository labels:** user-facing task/card repo chips should display a
-  stable repo slug or name (`owner/repo` when known, otherwise the repo name),
-  not a local filesystem path. Local clone paths or folder paths belong in
-  hover/title/tooltip metadata. Tasks with no repository, or only a non-repo
-  local folder, should not render a repo chip.
+  derive `openPRs` only for aggregate status/automation and test desktop/mobile terminal unlink plus two-to-one collapse/focus.
+- **Task repository labels and projections:** user-facing task/card repo chips
+  should display a stable repo slug or name (`owner/repo` when known, otherwise the repo name),
+  not a local filesystem path; local paths belong in metadata. Tasks with no repository should not render a repo chip.
+  When a UI projection adds normalized collection data for grouping, preserve scalar filter fields such as
+  `repositoryPath` and test both grouping and filtered views.
 
 ## Internationalization (i18n)
 
@@ -260,7 +260,7 @@ README markup and for stripping executable HTML and unsafe URLs.
 
 Enforced by `apps/web/eslint.config.mjs` (warnings, will become errors):
 
-- Files: ≤600 lines · Functions: ≤100 lines
+- Files: ≤600 lines · Functions: ≤100 lines · Absolute-positioned virtualizer rows do not collapse CSS margins; do not layer row padding/gaps over an item's existing margin. Preserve the old rendered gap with a focused bounding-box regression.
 - Cyclomatic complexity: ≤15 · Cognitive complexity: ≤20
 - Nesting depth: ≤4 · Parameters: ≤5
 - No duplicated strings (≥4 occurrences) · No identical functions · No unused imports

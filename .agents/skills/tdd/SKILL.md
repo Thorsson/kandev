@@ -55,6 +55,7 @@ in the test name or a nearby `@covers AC-...` comment. Do not copy the complete
 requirement into the test.
 
 For failure-path tests, inject the error at the boundary the production code claims to handle and exercise the real downstream call chain; do not short-circuit by mocking the handler under test.
+When production code has a defensive nil/fallback branch or sanitizes an internal error into a public error, inject that alternate return at the interface boundary and assert the public result plus absence of internal details or sensitive content.
 
 ### Cross-layer contracts
 
@@ -64,6 +65,8 @@ merge, reconnect/readiness handler, and consumer before editing. Add focused
 coverage at the affected boundaries, including refresh/reconnect and an update
 that omits the field, so a partial payload cannot silently discard an existing
 value.
+For MCP/API tool registration or mode-gated catalogs, add positive tests for
+intended modes and negative tests asserting tool absence in every excluded mode.
 
 ### Concurrent and event-driven behavior
 
@@ -78,10 +81,24 @@ signals, or queue ownership. Cover stale events acting after a replacement
 operation begins, cancellation/retry ownership, and at-most-once delivery when
 they apply. Run affected Go packages with `-race`.
 
+During cancellation or recovery, do not broadly suppress stream frames. Suppress
+only allowlisted cancellation acknowledgements with immutable operation identity;
+same-identity message, thinking, and tool frames remain authoritative activity.
+Add a negative regression for each activity class and a transport-boundary test
+when ordering depends on subscriber processing.
+
 When delayed state has a lifecycle owner, pair the boundary tests: disposal
 before the threshold must cancel timers and emit nothing later; disposal or
 replacement after publication must immediately clear externally observable
 state; and stale callbacks must not mutate the replacement.
+
+For behavior described as remaining reactive, updating, or responding after
+initialization, test both the initial state and a deterministic post-initialization
+transition. An initial snapshot test cannot prove that a subscription, watcher,
+or reconciliation path remains active; trigger a state, event, or input change
+and assert the updated outcome. If no public API exposes publication or render
+counts, a controlled boundary fake may instrument those events, but retain an
+observable state assertion as the proof of behavior.
 
 ## Steps
 
@@ -132,6 +149,9 @@ a later patch.
 **Don't test implementation details:**
 - Assert behavior, state, API response, DB row, emitted event, or UI outcome. Avoid assertions that only prove a helper was called or an internal query string happened to be built a certain way.
 - Custom hooks and async controller helpers are behavior-bearing logic, not pure React markup: add focused tests for success, failure, cancellation/no-op, and busy/loading-state cleanup.
+- When a change adds a bulk or action entry point, test that entry point directly,
+  including its empty, partial, and success paths; coverage of a shared helper or
+  neighboring single-item flow does not prove the new dispatch path works.
 
 **Don't test mock behavior:**
 - If your assertion checks a mock element (`*-mock` test ID, mock return value), you're testing the mock, not the code. Test real behavior or don't mock it.
