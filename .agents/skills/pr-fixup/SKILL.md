@@ -45,6 +45,12 @@ reported delivery fields as the push target; do not infer it from a local
 classification, authentication fallbacks, and hidden-thread handling. Inspect
 mergeability separately through `references/merge-conflicts.md`.
 
+Query GitHub mergeability immediately after that snapshot, sequentially rather
+than in parallel, with `gh pr view <PR> --json
+baseRefName,headRefOid,mergeable,mergeStateStatus`. Match the returned
+`headRefOid` to the snapshot; if the observations disagree, re-query before
+starting CI or review triage and treat the latest matching pair as authoritative.
+
 Treat coordinator or agent alerts as advisory until their reported SHA matches
 a fresh `pr.headRefOid`. If it differs, mark the alert stale and do not rerun
 checks or edit the branch for it; refresh state and act only on evidence for the
@@ -81,8 +87,11 @@ advanced-base procedure. Fetch the authoritative base, verify
 `git merge-tree --write-tree HEAD <base-remote>/<base-ref>`, confirm
 `gh pr view <PR> --json mergeable,mergeStateStatus`, and use `/code-review`'s
 temporary-worktree merged-tree procedure with focused gates. Checks that passed
-against the older base are stale evidence; do not rebase unless it is needed
-and authorized.
+against the older base are stale evidence. The `git merge-tree --write-tree`
+result is only a conflict-free composition preflight; it is not a substitute
+for checks against an actual merged tree, such as a temporary worktree created
+from the base and merged with `git merge --no-commit --no-ff <head-sha>`. Do not
+rebase unless it is needed and authorized.
 
 When sequencing related PRs, first query the current head and merged state of
 each dependent, sibling, or stacked PR named by the plan, review, or PR. Compare
@@ -440,6 +449,13 @@ requests queue admission, not a direct merge. Verify the
 `pullRequest.mergeQueueEntry { position enqueuedAt }` with GraphQL, then keep
 the PR open while queue checks run. Do not rely on a null `autoMergeRequest` or
 `mergeStateStatus=UNKNOWN` to determine queue status.
+
+If the user asks to monitor until merge, poll the queue entry and pull request
+state with bounded cadence. Report completion only when the PR is `MERGED`,
+`mergedAt` and `mergeCommit.oid` are present, and `isInMergeQueue` is false.
+`QUEUED`, `AWAITING_CHECKS`, or `CLEAN` while the entry remains present means
+the operation is still pending; inspect the synthetic merge-group checks using
+`references/merge-queue.md` before reporting a blocker.
 
 ## Guardrails
 

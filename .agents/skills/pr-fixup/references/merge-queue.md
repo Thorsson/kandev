@@ -95,6 +95,13 @@ documented external blocker. Map queue-removal timeline events and their
 `ci-troubleshooting.md`; ordinary `gh pr checks` does not cover that synthetic
 commit.
 
+For a request to monitor until the PR is merged, include the pull request's
+`state`, `mergedAt`, `mergeCommit { oid }`, and `isInMergeQueue` in each bounded
+poll. Do not report completion from a clean head check, a non-null merge entry,
+or a null `autoMergeRequest`: require `state=MERGED`, both merge fields, and
+`isInMergeQueue=false`. Stop on `CLOSED` or a clearly documented external
+blocker, and keep the final snapshot with the synthetic commit and queue state.
+
 If the queue entry is `UNMERGEABLE` while the PR API reports
 `mergeable=UNKNOWN`, fetch the authoritative base and run
 `git merge-tree --write-tree HEAD origin/<base>` (or the equivalent current

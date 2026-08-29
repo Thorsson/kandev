@@ -291,6 +291,12 @@ If any failing check is an E2E test:
    in-DOM React render errors that often show up in
    `e2e/test-results/<test>/error-context.md`.
 
+If a failed E2E action leaves the browser on a detail route, inspect the
+rendered confirmation dialog and recent interaction-contract changes before
+changing router code or increasing route waits. A new intentional confirmation
+dialog is a navigation gate: update the test to assert and confirm the dialog
+instead of altering navigation to bypass it.
+
 Before attributing an E2E failure to product code, compare the failed run SHA
 and `checks_head_sha` with local `HEAD`. PR workflows may test GitHub's
 synthetic merge commit, so reproduce the exact base-plus-head merge (or checked
